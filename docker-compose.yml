@@ -1,0 +1,155 @@
+services:
+
+  kafka-1:
+    image: bitnamilegacy/kafka:latest
+    container_name: kafka-1
+    ports:
+      - "9092:9094"
+    environment:
+      - KAFKA_ENABLE_KRAFT=yes # без зукипера
+      - KAFKA_CFG_NODE_ID=1 
+      - KAFKA_CFG_PROCESS_ROLES=broker,controller
+
+      - KAFKA_CFG_LISTENERS=INTERNAL://:9092,EXTERNAL://:9094,CONTROLLER://:9093
+      - KAFKA_CFG_ADVERTISED_LISTENERS=INTERNAL://kafka-1:9092,EXTERNAL://localhost:9092
+      - KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP=INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      - KAFKA_CFG_INTER_BROKER_LISTENER_NAME=INTERNAL
+      - KAFKA_CFG_CONTROLLER_LISTENER_NAMES=CONTROLLER
+
+      - KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+
+      - KAFKA_CFG_DEFAULT_REPLICATION_FACTOR=3 # данные идут на всех трех брокеров
+      - KAFKA_CFG_OFFSETS_TOPIC_REPLICATION_FACTOR=3 # топики идут на всех брокеров
+      - KAFKA_CFG_TRANSACTION_STATE_LOG_REPLICATION_FACTOR=3 # транзакционные сообщения распространяются на всех брокеров
+      - KAFKA_CFG_TRANSACTION_STATE_LOG_MIN_ISR=2 # минимальное количество реплик для записи транзакций
+      - KAFKA_CFG_MIN_INSYNC_REPLICAS=2 # запись успешная если столько реплик ее подтвердило
+
+      # если replication=3 и min.insync.replicas=2 и падают два брокера - запись блокируется
+      # если min.insync.replicas=1 то все будет ок при двух упавших брокерах
+
+      - ALLOW_PLAINTEXT_LISTENER=yes
+      - KAFKA_KRAFT_CLUSTER_ID=Wuoxh6fwSxyGzX7RLmxqGQ
+    networks:
+      - kafka_net
+      
+
+  kafka-2:
+    image: bitnamilegacy/kafka:latest
+    container_name: kafka-2
+    ports:
+      - "9093:9094"
+    environment:
+      - KAFKA_ENABLE_KRAFT=yes
+      - KAFKA_CFG_NODE_ID=2 
+      - KAFKA_CFG_PROCESS_ROLES=broker,controller
+
+      - KAFKA_CFG_LISTENERS=INTERNAL://:9092,EXTERNAL://:9094,CONTROLLER://:9093
+      - KAFKA_CFG_ADVERTISED_LISTENERS=INTERNAL://kafka-2:9092,EXTERNAL://localhost:9093
+      - KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP=INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      - KAFKA_CFG_INTER_BROKER_LISTENER_NAME=INTERNAL
+      - KAFKA_CFG_CONTROLLER_LISTENER_NAMES=CONTROLLER
+
+      - KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+
+      - KAFKA_CFG_DEFAULT_REPLICATION_FACTOR=3
+      - KAFKA_CFG_OFFSETS_TOPIC_REPLICATION_FACTOR=3
+      - KAFKA_CFG_TRANSACTION_STATE_LOG_REPLICATION_FACTOR=3
+      - KAFKA_CFG_TRANSACTION_STATE_LOG_MIN_ISR=2
+      - KAFKA_CFG_MIN_INSYNC_REPLICAS=2
+
+      - ALLOW_PLAINTEXT_LISTENER=yes
+      - KAFKA_KRAFT_CLUSTER_ID=Wuoxh6fwSxyGzX7RLmxqGQ
+    networks:
+      - kafka_net
+
+  kafka-3:
+    image: bitnamilegacy/kafka:latest
+    container_name: kafka-3
+    ports:
+      - "9094:9094"
+    environment:
+      - KAFKA_ENABLE_KRAFT=yes
+      - KAFKA_CFG_NODE_ID=3
+      - KAFKA_CFG_PROCESS_ROLES=broker,controller
+
+      - KAFKA_CFG_LISTENERS=INTERNAL://:9092,EXTERNAL://:9094,CONTROLLER://:9093
+      - KAFKA_CFG_ADVERTISED_LISTENERS=INTERNAL://kafka-3:9092,EXTERNAL://localhost:9094
+      - KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP=INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      - KAFKA_CFG_INTER_BROKER_LISTENER_NAME=INTERNAL
+      - KAFKA_CFG_CONTROLLER_LISTENER_NAMES=CONTROLLER
+
+      - KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+
+      - KAFKA_CFG_DEFAULT_REPLICATION_FACTOR=3
+      - KAFKA_CFG_OFFSETS_TOPIC_REPLICATION_FACTOR=3
+      - KAFKA_CFG_TRANSACTION_STATE_LOG_REPLICATION_FACTOR=3
+      - KAFKA_CFG_TRANSACTION_STATE_LOG_MIN_ISR=2
+      - KAFKA_CFG_MIN_INSYNC_REPLICAS=2
+
+      - ALLOW_PLAINTEXT_LISTENER=yes
+      - KAFKA_KRAFT_CLUSTER_ID=Wuoxh6fwSxyGzX7RLmxqGQ
+    networks:
+      - kafka_net
+
+  producer:
+    build: ./backend
+    container_name: energy-producer
+    command: python producer/producer.py
+    depends_on:
+    - kafka-1
+    - kafka-2
+    - kafka-3
+    networks:
+      - kafka_net
+
+  ml-consumer:
+    build: ./backend
+    command: python consumer/ml_consumer.py
+    depends_on:
+      - kafka-1
+      - kafka-2
+      - kafka-3
+    networks:
+      - kafka_net
+
+  streamlit:
+    build: ./frontend
+    container_name: energy-dashboard
+    ports:
+      - "8501:8501"
+    depends_on:
+      - kafka-1
+      - kafka-2
+      - kafka-3
+    networks:
+      - kafka_net
+
+  kafka-init:
+      image: bitnamilegacy/kafka:latest
+      depends_on:
+        - kafka-1
+        - kafka-2
+        - kafka-3
+      entrypoint:
+        - /bin/bash
+        - -c
+        - |
+          sleep 15
+          kafka-topics.sh --create \
+            --if-not-exists \
+            --topic transactions \
+            --bootstrap-server kafka-1:9092 \
+            --partitions 3 \
+            --replication-factor 3
+          kafka-topics.sh --create \
+            --if-not-exists \
+            --topic processed-data \
+            --bootstrap-server kafka-1:9092 \
+            --partitions 3 \
+            --replication-factor 3
+      networks:
+        - kafka_net
+
+networks:
+  kafka_net:
+    driver: bridge

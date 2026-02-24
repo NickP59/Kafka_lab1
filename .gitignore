@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.log
+*.sqlite3
+
+venv/
+.env
+
+.ipynb_checkpoints/
+
+*.env
+
+.DS_Store
+Thumbs.db
